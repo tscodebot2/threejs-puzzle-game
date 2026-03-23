@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Pattern Puzzle</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 8px;
+            max-width: 300px;
+        }
+        #win {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,255,0,0.9);
+            color: white;
+            padding: 30px 50px;
+            border-radius: 10px;
+            font-size: 24px;
+            font-weight: bold;
+            display: none;
+            text-align: center;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button:hover { background: #45a049; }
+        #controls {
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h3>3D Pattern Puzzle</h3>
+        <p>Goal: Match all colors to the target (shown on right).</p>
+        <p>Click buttons to rotate rows/columns.</p>
+        <div id="controls">
+            <p><strong>Rotate:</strong></p>
+            <button onclick="rotateRow(0)">Row 1 ↑</button><br>
+            <button onclick="rotateRow(1)">Row 2 ↑</button><br>
+            <button onclick="rotateRow(2)">Row 3 ↑</button><br>
+            <hr>
+            <button onclick="rotateCol(0)">Col 1 →</button><br>
+            <button onclick="rotateCol(1)">Col 2 →</button><br>
+            <button onclick="rotateCol(2)">Col 3 →</button><br>
+            <hr>
+            <button onclick="shuffle()">Shuffle</button>
+        </div>
+    </div>
+    <div id="win">🎉 YOU WIN!</div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script>
+        // Game variables
+        const size = 3;
+        const tileSize = 1;
+        const gap = 0.1;
+        const gridSize = size * tileSize + (size - 1) * gap;
+
+        let tiles = [];
+        let targetColors = [];
+        let currentColors = [];
+
+        const colors = [
+            0xff0000, // red
+            0x00ff00, // green
+            0x0000ff, // blue
+            0xffff00, // yellow
+            0xff00ff, // magenta
+            0x00ffff, // cyan
+            0xff8800, // orange
+            0x8800ff, // purple
+            0xffffff  // white
+        ];
+
+        // Scene setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x222222);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(5, 5, 7);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(5, 10, 7);
+        scene.add(directionalLight);
+
+        // Create the grid of tiles
+        function initGrid() {
+            const geometry = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
+            
+            for (let y = 0; y < size; y++) {
+                tiles[y] = [];
+                for (let x = 0; x < size; x++) {
+                    const color = colors[Math.floor(Math.random() * colors.length)];
+                    const material = new THREE.MeshLambertMaterial({ color });
+                    const tile = new THREE.Mesh(geometry, material);
+                    
+                    const posX = (x - 1) * (tileSize + gap);
+                    const posY = (y - 1) * (tileSize + gap);
+                    tile.position.set(posX, posY, 0);
+                    
+                    scene.add(tile);
+                    tiles[y][x] = { mesh: tile, color };
+                }
+            }
+            
+            // Store initial colors as target
+            for (let y = 0; y < size; y++) {
+                targetColors[y] = [];
+                currentColors[y] = [];
+                for (let x = 0; x < size; x++) {
+                    targetColors[y][x] = tiles[y][x].color;
+                    currentColors[y][x] = tiles[y][x].color;
+                }
+            }
+            
+            createTargetDisplay();
+            shuffle();
+        }
+
+        // Create target display panel
+        function createTargetDisplay() {
+            const targetGroup = new THREE.Group();
+            targetGroup.position.set(3.5, 0, 0);
+            
+            for (let y = 0; y < size; y++) {
+                for (let x = 0; x < size; x++) {
+                    const geometry = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
+                    const material = new THREE.MeshLambertMaterial({ 
+                        color: targetColors[y][x],
+                        transparent: true,
+                        opacity: 0.7
+                    });
+                    const tile = new THREE.Mesh(geometry, material);
+                    
+                    const posX = (x - 1) * (tileSize + gap);
+                    const posY = (y - 1) * (tileSize + gap);
+                    tile.position.set(posX, posY, 0);
+                    targetGroup.add(tile);
+                }
+            }
+            
+            scene.add(targetGroup);
+            
+            // Add label
+            createTextLabel("TARGET", 3.5, -2.5, 0);
+        }
+
+        // Create 3D text
+        function createTextLabel(text, x, y, z) {
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.width = 256;
+            canvas.height = 128;
+            context.fillStyle = 'rgba(0,0,0,0)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.font = 'bold 48px Arial';
+            context.fillStyle = 'white';
+            context.textAlign = 'center';
+            context.fillText(text, canvas.width / 2, canvas.height / 2);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            const material = new THREE.SpriteMaterial({ map: texture });
+            const sprite = new THREE.Sprite(material);
+            sprite.position.set(x, y, z);
+            sprite.scale.set(1.5, 0.75, 1);
+            scene.add(sprite);
+        }
+
+        // Rotate a row left (counter-clockwise)
+        function rotateRow(rowIndex) {
+            const firstColor = currentColors[rowIndex][0];
+            for (let x = 0; x < size - 1; x++) {
+                currentColors[rowIndex][x] = currentColors[rowIndex][x + 1];
+                tiles[rowIndex][x].mesh.material.color.setHex(currentColors[rowIndex][x]);
+            }
+            currentColors[rowIndex][size - 1] = firstColor;
+            tiles[rowIndex][size - 1].mesh.material.color.setHex(firstColor);
+            checkWin();
+        }
+
+        // Rotate a column down (clockwise)
+        function rotateCol(colIndex) {
+            const firstColor = currentColors[0][colIndex];
+            for (let y = 0; y < size - 1; y++) {
+                currentColors[y][colIndex] = currentColors[y + 1][colIndex];
+                tiles[y][colIndex].mesh.material.color.setHex(currentColors[y][colIndex]);
+            }
+            currentColors[size - 1][colIndex] = firstColor;
+            tiles[size - 1][colIndex].mesh.material.color.setHex(firstColor);
+            checkWin();
+        }
+
+        // Check if current pattern matches target
+        function checkWin() {
+            let matched = true;
+            for (let y = 0; y < size; y++) {
+                for (let x = 0; x < size; x++) {
+                    if (currentColors[y][x] !== targetColors[y][x]) {
+                        matched = false;
+                        break;
+                    }
+                }
+                if (!matched) break;
+            }
+            
+            if (matched) {
+                document.getElementById('win').style.display = 'block';
+                setTimeout(() => {
+                    document.getElementById('win').style.display = 'none';
+                }, 3000);
+            }
+        }
+
+        // Shuffle the grid with many random rotations
+        function shuffle() {
+            const moves = 20;
+            for (let i = 0; i < moves; i++) {
+                const isRow = Math.random() > 0.5;
+                const index = Math.floor(Math.random() * size);
+                if (isRow) {
+                    rotateRow(index);
+                } else {
+                    rotateCol(index);
+                }
+            }
+        }
+
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Initialize and start
+        initGrid();
+        animate();
+
+        // Initial shuffle
+        setTimeout(shuffle, 1000);
+    </script>
+</body>
+</html>
